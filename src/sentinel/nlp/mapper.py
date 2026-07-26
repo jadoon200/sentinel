@@ -100,7 +100,7 @@ class TechniqueMapper:
     def __init__(
         self,
         docs: Sequence[TechniqueDoc],
-        encoder: TextEncoder,
+        encoder: TextEncoder | None = None,
         reranker: PairScorer | None = None,
         cache_dir: Path | None = None,
         model_name: str | None = None,
@@ -108,6 +108,8 @@ class TechniqueMapper:
     ) -> None:
         if not docs:
             raise ValueError("technique catalog is empty — run the ATT&CK ingester first")
+        if encoder is None and not lexical:
+            raise ValueError("a dense encoder or lexical=True is required to rank techniques")
         if (cache_dir is None) != (model_name is None):
             raise ValueError("cache_dir and model_name must be provided together")
         self._docs = list(docs)
@@ -126,6 +128,7 @@ class TechniqueMapper:
         )
 
     def _ensure_index(self) -> NDArray[np.floating]:
+        assert self._encoder is not None  # only reached from the dense path in map_text
         if self._index is None:
             embeddings = self._load_cached_embeddings()
             if embeddings is None:
@@ -152,7 +155,26 @@ class TechniqueMapper:
         self._cache_path.parent.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(self._cache_path, embeddings=embeddings)
 
+    def _map_text_lexical(self, text: str, top_k: int) -> list[TechniqueMatch]:
+        """Rank techniques by BM25 alone — the fallback where the ~GB bi-encoder can't be
+        hosted (the slim free-tier deploy). Scores are min-max normalised to (0, 1] so the
+        dense-calibrated relevance floor still applies, and only techniques the text shares
+        terms with are returned (BM25 0 → no lexical overlap → not relevant)."""
+        assert self._bm25 is not None
+        scores = np.asarray(self._bm25.scores(text), dtype=np.float64)
+        top = float(scores.max()) if scores.size else 0.0
+        if top <= 0.0:
+            return []
+        order = np.argsort(scores)[::-1][:top_k]
+        return [
+            TechniqueMatch(self._docs[i].technique_id, self._docs[i].name, float(scores[i] / top))
+            for i in order
+            if scores[i] > 0.0
+        ]
+
     def map_text(self, text: str, top_k: int = 5, candidates: int = 20) -> list[TechniqueMatch]:
+        if self._encoder is None:  # lexical-only: no dense model available (slim deploy)
+            return self._map_text_lexical(text, top_k)
         index = self._ensure_index()
         query = _normalize(np.asarray(self._encoder.encode([text])))[0]
         cosine = np.asarray(index @ query, dtype=np.float64)

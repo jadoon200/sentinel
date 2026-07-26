@@ -157,16 +157,26 @@ def _get_mapper(session: Session) -> Any:
     if _mapper is None:
         with _mapper_lock:
             if _mapper is None:
-                from sentinel.nlp.encoders import BiEncoder
                 from sentinel.nlp.mapper import TechniqueMapper, load_technique_docs
 
-                _mapper = TechniqueMapper(
-                    load_technique_docs(session),
-                    encoder=BiEncoder(),
-                    cache_dir=_settings.nlp_embedding_cache_dir,
-                    model_name=_settings.nlp_bi_encoder_model,
-                    lexical=True,  # hybrid retrieval, matching the tagging pipeline
-                )
+                docs = load_technique_docs(session)
+                try:
+                    from sentinel.nlp.encoders import BiEncoder
+
+                    _mapper = TechniqueMapper(
+                        docs,
+                        encoder=BiEncoder(),
+                        cache_dir=_settings.nlp_embedding_cache_dir,
+                        model_name=_settings.nlp_bi_encoder_model,
+                        lexical=True,  # hybrid retrieval, matching the tagging pipeline
+                    )
+                except ImportError:
+                    # The slim free-tier deploy ships no sentence-transformers (SecureBERT is
+                    # ~GB, far over the 512 MB tier). Degrade to a numpy-only BM25 lexical
+                    # mapper so /map-techniques returns real results instead of a 503 — good
+                    # for exact CTI identifiers (tool names, API calls), which is BM25's
+                    # strength; the full dense hybrid still runs wherever the ML stack exists.
+                    _mapper = TechniqueMapper(docs, encoder=None, lexical=True)
     return _mapper
 
 

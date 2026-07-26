@@ -58,6 +58,29 @@ def test_map_text_retrieves_matching_technique() -> None:
     assert matches[0].score > matches[1].score
 
 
+def test_lexical_only_mapper_needs_no_dense_encoder() -> None:
+    """The slim free-tier deploy can't host the ~GB bi-encoder, so /map-techniques degrades
+    to a numpy-only BM25 mapper (encoder=None, lexical=True). It must still retrieve the right
+    technique, normalise scores to (0, 1], and return nothing when there is no lexical overlap.
+    """
+    mapper = TechniqueMapper(DOCS, encoder=None, lexical=True)
+
+    matches = mapper.map_text("the actor executed obfuscated powershell payloads", top_k=2)
+    assert matches and matches[0].technique_id == "T1059.001"
+    assert matches[0].score == 1.0  # min-max normalised: the top match is 1.0
+    assert all(0.0 < m.score <= 1.0 for m in matches)
+
+    # No shared vocabulary -> no lexical overlap -> no techniques (never a false match).
+    assert mapper.map_text("quarterly earnings and dividend policy", top_k=5) == []
+
+
+def test_mapper_requires_a_dense_or_lexical_signal() -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="dense encoder or lexical"):
+        TechniqueMapper(DOCS, encoder=None, lexical=False)
+
+
 def test_reranker_overrides_retrieval_order() -> None:
     class FlippedScorer:
         def score(self, pairs: Sequence[tuple[str, str]]) -> list[float]:

@@ -1,6 +1,9 @@
 # Slim runtime for the read-only API image (Dockerfile.api / Dockerfile.deploy)
-# — no ML stack. httpx and structlog are imported at API load (the ARGUS bridge
-# and structured logging), so they belong here even though the ML deps don't.
+# — no heavy ML stack (torch / sentence-transformers). httpx and structlog are
+# imported at API load (the ARGUS bridge and structured logging), so they belong
+# here even though the dense ML deps don't. numpy is the one exception: it is small
+# (~50 MB) and lets /map-techniques run its numpy-only BM25 lexical fallback on the
+# free tier, where the ~GB SecureBERT bi-encoder cannot be hosted.
 sqlalchemy>=2.0
 psycopg[binary]>=3.2
 pydantic>=2.7
@@ -9,3 +12,4 @@ fastapi>=0.115
 uvicorn>=0.30
 httpx>=0.27
 structlog>=24.1
+numpy>=1.26

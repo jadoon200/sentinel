@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import {
   ApiError,
@@ -59,6 +59,20 @@ export function Calibrate() {
   const [run, setRun] = useState<CalibrationRun | null>(null);
   const [curve, setCurve] = useState<CalibrationCurve | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Read-only probe: the curve endpoint 404s with a "disabled" detail when the server
+  // ships without the calibration pack (the slim hosted demo). Detecting it up front lets
+  // the intro present a disabled button with a reason instead of a click that dead-ends.
+  const availability = useQuery({
+    queryKey: ["calibration", "available"],
+    queryFn: () => api.calibrationCurve(),
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+  const calibrationDisabled =
+    availability.isError &&
+    availability.error instanceof ApiError &&
+    availability.error.status === 404 &&
+    availability.error.message.includes("disabled");
   const startRequest = useMutation({ mutationFn: () => api.createCalibrationBatch(50) });
   const labelRequest = useMutation({
     mutationFn: ({ id, label }: { id: number; label: CalibrationLabel }) =>
@@ -175,9 +189,20 @@ export function Calibrate() {
             <span><b>02</b> Selection never inspects target labels.</span>
             <span><b>03</b> Final recall is graded on a disjoint test split.</span>
           </div>
-          <button className="cal-primary" disabled={busy} onClick={() => void start()}>
+          <button
+            className="cal-primary"
+            disabled={busy || calibrationDisabled}
+            onClick={() => void start()}
+          >
             {busy ? "Preparing frozen flow pack…" : "Start 50-flow calibration"}
           </button>
+          {calibrationDisabled && (
+            <p className="hint cal-hint">
+              This hosted demo ships without the CIC-IDS flow pack, so the interactive lab runs
+              only where the pack is present. Run SENTINEL locally to label flows and watch
+              recall move.
+            </p>
+          )}
           {error && <p className="error cal-error">{error}</p>}
         </section>
       </main>

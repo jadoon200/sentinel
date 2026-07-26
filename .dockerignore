@@ -1,6 +1,5 @@
 .git
 .github
-.claude
 data
 mlruns
 models
@@ -12,3 +11,4 @@ docs
 *.md
 .env
 !README.md
+.claude

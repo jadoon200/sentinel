@@ -9,12 +9,13 @@
 | React/TS frontend — question-led four-tab storyline (Threat feed / Landscape / Model report card / Calibrate) | ✅ done |
 | Cross-network label selection (WS3) — six strategies across three families and five budgets | ✅ done — no general winner; stratified retained for score coverage |
 | Few-shot onboarding calibration (WS2) — frozen pack, gated API, isolated tables, fourth dashboard tab | ✅ done locally — 50 accurate DoS labels: recall 0.0161 → 0.9415; slim public deploy follow-up |
-| Polish: README, demo video, model card, technical blog post | 🔨 in progress |
+| Polish: README + model card (demo video / blog post dropped — the dashboard's explainer views carry the how-it-works story) | ✅ done |
 
 The fusion milestone originally scoped a Streamlit dashboard; it was dropped in
 favour of the React/TypeScript frontend built in the next milestone. The
-frontend's "SEA map" sub-item was not built. Polish so far: model card shipped
-(`docs/MODEL_CARD.md`) and the README refreshed; demo video and blog post remain.
+frontend's "SEA map" sub-item was not built. Polish: model card shipped
+(`docs/MODEL_CARD.md`) and the README refreshed; demo video and blog post were
+dropped in favour of the dashboard's explainer views.
 
 ## Beyond the roadmap
 

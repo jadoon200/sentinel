@@ -5,6 +5,7 @@ tagged reports, IDS alerts, and per-technique evidence across both layers.
 Run locally: `make api` (http://localhost:8000/docs).
 """
 
+import importlib.util
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -152,6 +153,19 @@ _mapper: Any = None
 _mapper_lock = Lock()
 
 
+def _mapper_backend() -> Literal["securebert+lexical", "lexical"]:
+    """Which retriever this deployment can actually run, without building the mapper.
+
+    Probed rather than assumed: the dashboard used to describe every mapping as
+    "SecureBERT + lexical", which is untrue on the slim public image — it ships no
+    sentence-transformers and answers from BM25 alone. Naming the weaker engine when it
+    is the one serving you is the difference between a trade-off and a false claim.
+    """
+    if importlib.util.find_spec("sentence_transformers") is None:
+        return "lexical"
+    return "securebert+lexical"
+
+
 def _get_mapper(session: Session) -> Any:
     global _mapper
     if _mapper is None:
@@ -203,6 +217,11 @@ class Stats(BaseModel):
     campaigns: int
     alerts: int
     alerts_by_model: dict[str, int]
+    # Which retriever /map-techniques will actually use on THIS deployment. The slim public
+    # image ships no sentence-transformers, so it answers from the BM25 lexical index alone
+    # — a real result, but not the hybrid the local stack runs. Published so the dashboard
+    # can name the engine that served a mapping instead of always claiming the stronger one.
+    mapper_backend: Literal["securebert+lexical", "lexical"]
 
 
 class TechniqueEvidence(BaseModel):
@@ -371,6 +390,7 @@ def stats(session: SessionDep) -> Stats:
             model: n
             for model, n in session.execute(select(Alert.model, func.count()).group_by(Alert.model))
         },
+        mapper_backend=_mapper_backend(),
     )
 
 

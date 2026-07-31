@@ -100,6 +100,24 @@ def test_stats_counts_graph_entities(client: TestClient) -> None:
     assert stats["alerts"] == 2
 
 
+def test_stats_names_the_retriever_this_deployment_can_actually_run(
+    client: TestClient,
+) -> None:
+    """The dashboard must not credit the slim deploy with a model it never loads.
+
+    The public image ships no sentence-transformers and answers /map-techniques from BM25
+    alone, while the copy described every mapping as "SecureBERT + lexical". The reported
+    backend has to track what is actually importable here, not what the strong path would
+    use, so the UI can name the engine that served the result.
+    """
+    import importlib.util
+
+    backend = client.get("/stats").json()["mapper_backend"]
+    assert backend in {"securebert+lexical", "lexical"}
+    has_encoder = importlib.util.find_spec("sentence_transformers") is not None
+    assert backend == ("securebert+lexical" if has_encoder else "lexical")
+
+
 def test_campaign_detail_joins_reports_and_techniques(client: TestClient) -> None:
     response = client.get("/campaigns/camp:1")
 

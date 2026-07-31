@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError, api } from "../api";
 
@@ -12,15 +12,35 @@ const conf = (s: number) => (s >= 0.6 ? "good" : s >= 0.45 ? "mid" : "bad");
 function MapperTryIt() {
   const [text, setText] = useState(SAMPLE);
   const map = useMutation({ mutationFn: () => api.mapTechniques(text) });
+  // Name the retriever this deployment actually runs. The slim public image ships no
+  // SecureBERT and answers from BM25 alone, so a fixed "SecureBERT + lexical" label
+  // credited the hosted demo with a model it never loads.
+  const stats = useQuery({ queryKey: ["stats"], queryFn: api.stats, staleTime: 5 * 60_000 });
+  const lexicalOnly = stats.data?.mapper_backend === "lexical";
   return (
     <section className="panel">
       <h2>Try the ATT&CK mapper — paste a threat report</h2>
       <p className="muted" style={{ marginTop: 0 }}>
-        The same zero-shot model that tags every ingested report, run live on your text. It compares
-        each sentence against 697 ATT&CK technique descriptions (SecureBERT + lexical) and ranks the
-        closest matches. It inspects only the text you paste — it does <b>not</b> fetch or scan any
-        URL.
+        The same zero-shot retriever that tags every ingested report, run live on your text. It
+        compares each sentence against 697 ATT&CK technique descriptions and ranks the closest
+        matches. It inspects only the text you paste — it does <b>not</b> fetch or scan any URL.
       </p>
+      {stats.data && (
+        <p className="muted" style={{ marginTop: 0 }}>
+          {lexicalOnly ? (
+            <>
+              <b>On this deployment:</b> BM25 lexical retrieval only. The free tier is too small
+              for the ~GB SecureBERT encoder, so these are real matches from the weaker half of
+              the hybrid — run SENTINEL locally for the full SecureBERT + lexical retriever.
+            </>
+          ) : (
+            <>
+              <b>On this deployment:</b> the full hybrid — SecureBERT embeddings reranked with
+              BM25 lexical retrieval.
+            </>
+          )}
+        </p>
+      )}
       <textarea
         className="mapper-input"
         value={text}
@@ -40,9 +60,8 @@ function MapperTryIt() {
       {map.error && (
         <p className="error" style={{ padding: "6px 0" }}>
           {map.error instanceof ApiError && map.error.status === 503
-            ? "The live mapper isn't available on this deployment — the slim demo image doesn't " +
-              "ship the SecureBERT model (a deliberate free-tier trade-off, not an outage). Run " +
-              "SENTINEL locally to try the mapper on your own text."
+            ? "The mapper is loaded but couldn't serve this request — it sheds load rather than " +
+              "exhausting memory. Try again in a moment."
             : "mapper unreachable — is the API (`make api`) running?"}
         </p>
       )}

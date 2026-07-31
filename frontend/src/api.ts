@@ -11,6 +11,8 @@ export interface Stats {
   campaigns: number;
   alerts: number;
   alerts_by_model: Record<string, number>;
+  /** Retriever this deployment can actually run — the slim image ships no SecureBERT. */
+  mapper_backend: "securebert+lexical" | "lexical";
 }
 
 export interface TechniqueEvidence {

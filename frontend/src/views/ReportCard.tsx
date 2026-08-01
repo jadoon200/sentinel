@@ -116,7 +116,8 @@ const fixes: [string, string, string, "bad" | "mid" | "good"][] = [
   ["transfer-stable features", "0.000", "0.01", "bad"],
   ["target-trained autoencoder", "0.000", "0.81", "mid"],
   ["benign quantile space", "0.502", "0.989", "mid"],
-  ["few-shot: +50 labelled flows", "0.948 ± 0.103", "0.997 ± 0.005", "good"],
+  ["few-shot: +50 labelled flows", "0.811 ± 0.386", "0.992 ± 0.016", "mid"],
+  ["few-shot: +100 labelled flows", "0.999 ± 0.003", "0.9999 ± 0.0001", "good"],
 ];
 
 // SQLi payload detector — F1, within-corpus vs cross-corpus (the honest test).
@@ -164,8 +165,9 @@ export function ReportCard() {
           None of the label-free tricks generalizes. Benign quantile space narrows brute-force to
           0.502 mean recall, but it is seed-sensitive (±0.355) and falls to 0.033 on DoS / 0.001 on
           Bot; alignment, feature pruning, and the target-trained autoencoder also fail across
-          families. What works consistently: <b style={{ color: "var(--good)" }}>50 labelled flows</b>{" "}
+          families. What works consistently: <b style={{ color: "var(--good)" }}>100 labelled flows</b>{" "}
           from the target network, verified on held-out data across three different attack families.
+          Fifty gets you there on a good seed and nowhere on a bad one — see the correction below.
         </p>
         <div className="xfam">
           {[
@@ -185,13 +187,22 @@ export function ReportCard() {
         <p style={{ marginBottom: 8 }}>
           Even Bot — where the blind 2017 model ranks <i>worse than a coin flip</i> (AUC 0.40) — is
           recovered to AUC 0.997. Cross-network transfer is a <i>few-shot</i> problem: the
-          unsupervised detectors surface candidates, an analyst confirms ~50, the model adapts.
+          unsupervised detectors surface candidates, an analyst confirms ~100, the model adapts.
         </p>
         <p className="muted" style={{ marginBottom: 8 }}>
-          Why brute-force looks near-perfect — audited twice, and the honest answer is a range,
-          not a point. The best seed reaches 0.99997 (7 of 228,569 held-out attacks missed), but
-          across 5 seeds recall is <b>0.948 ± 0.103</b>, with one seed at 0.742: the ranking is
-          stable (AUC 0.997 ± 0.005), the calibrated threshold is not. It is not split leakage
+          <b>Corrected after re-running with more seeds.</b> This panel used to report brute-force
+          few-shot recall as 0.948 ± 0.103 over <i>five</i> seeds. Twelve seeds reproduce those five
+          and then find two that collapse to <b>0.000</b> — the honest figure at 50 labels is{" "}
+          <b>0.811 ± 0.386</b>. Two causes, separated by scoring one model at three thresholds: on
+          one collapse the model itself is worse (AUC 0.946, no threshold saves it), on the other
+          the model is fine (AUC 0.988) and a single tail quantile threw the detection away — a
+          bootstrap-averaged threshold on the same scores recovers 0.989, and is now what
+          calibration uses. At <b>100 labels the instability disappears</b> (0.999 ± 0.003, AUC
+          0.9999 ± 0.0001), which is why the recommendation is 100 and not 50.
+        </p>
+        <p className="muted" style={{ marginBottom: 8 }}>
+          Why brute-force looks near-perfect at that budget — audited twice. The best seed reaches
+          0.99997 (7 of 228,569 held-out attacks missed). It is not split leakage
           (the score survives full content-level dedup) and not a pipeline bug (scrambled test
           labels score at chance, AUC 0.499) — but the family is close to one-feature separable
           in-domain: <code>Fwd Seg Size Min</code> takes exactly one constant value per attack tool
@@ -202,8 +213,8 @@ export function ReportCard() {
           the range”; details in docs/EVAL.md.
         </p>
         <p className="muted" style={{ marginBottom: 0 }}>
-          And the budget is small (measured, 5 seeds): <b>~50 labels reach ≥0.88 recall, ~100 reach
-          ≥0.97</b>. We also tried <i>active</i> learning — labelling the flows the blind model is
+          And the budget is small, but <b>100 is the stable point, not 50</b> — at 50 labels recall
+          is a coin flip across seeds; at 100 it is 0.999 ± 0.003. We also tried <i>active</i> learning — labelling the flows the blind model is
           least sure about — and it <b>underperforms random</b>: a transfer-collapsed model's
           confidence can't pick informative flows, so random balanced sampling wins.
         </p>

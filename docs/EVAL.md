@@ -575,7 +575,8 @@ of these statistics.
 | brute-force | target-trained autoencoder | 0.000 | 0.010 | 0.718 |
 | brute-force | quantile map (source → target transport) | 0.169 ± 0.239 | 0.003 ± 0.004 | 0.525 ± 0.171 |
 | brute-force | **benign quantile space** | **0.502 ± 0.355** | **0.005 ± 0.001** | **0.989 ± 0.006** |
-| brute-force | **few-shot: +50 labelled 2018 flows** | **0.948 ± 0.103** | **0.005** | **0.997 ± 0.005** |
+| brute-force | few-shot: +50 labelled 2018 flows | **0.811 ± 0.386** (12 seeds — see below) | 0.005 | 0.992 ± 0.016 |
+| brute-force | **few-shot: +100 labelled 2018 flows** | **0.999 ± 0.003** (12 seeds) | 0.006 | **0.9999 ± 0.0001** |
 | DoS | baseline (train 2017) | 0.016 | 0.005 | 0.597 |
 | DoS | CORAL covariance alignment | 0.087 | 0.002 | 0.543 |
 | DoS | transfer-stable features | 0.000 | 0.000 | 0.541 |
@@ -599,6 +600,37 @@ importantly, the promotion check fails on DoS (0.033) and Bot (0.001).
 Source-to-target quantile transport is weaker still. This is a useful partial —
 per-feature rank normalization can narrow one shifted boundary — not the first
 general working label-free transfer fix.
+
+**Correction (2026-08-01): five seeds understated the spread, and 50 labels is the wrong
+recommendation.** This table previously reported brute-force few-shot recall as
+0.948 ± 0.103 with a worst seed of 0.742. Re-running the identical experiment with **12**
+seeds instead of 5 reproduces those five exactly and then finds what they missed: **two
+further seeds collapse to 0.000**, taking the honest figure to **0.811 ± 0.386**. The
+original number was not wrong arithmetic — it was too few draws of a heavy-tailed
+quantity, which is the failure mode this document exists to catch.
+
+Two distinct mechanisms are behind it, separated by `scripts/diagnose_threshold_variance.py`,
+which scores the same fitted model at three thresholds:
+
+- **A genuinely worse model.** On one collapsing seed AUC falls to 0.946 (against 0.9999
+  elsewhere), and *no* threshold rescues it. The earlier claim that "the ranking is stable,
+  the calibrated threshold is not" does not survive this: at 50 labels the ranking is not
+  stable either.
+- **A threshold that lands badly.** On another seed AUC is a healthy 0.988, yet the plain
+  quantile returns **0.000** while a bootstrap-averaged threshold on the *same scores*
+  returns **0.989**. Here the model was fine and the calibration threw the detection away.
+
+The second is fixable and now is: `ids/calibrate.py` sets the alert threshold with
+`bagged_threshold` (mean of the (1-α) quantile over bootstrap resamples) rather than a single
+empirical quantile, which moves the sweep from 0.811 ± 0.386 to **0.894 ± 0.291** and
+recovers one of the two collapses. It changes no model and converges to the same quantile
+given ample calibration data.
+
+The first is not a calibration bug, and the answer is the label budget. **At 100 labels the
+instability disappears** — 0.999 ± 0.003 recall over 12 seeds with AUC 0.9999 ± 0.0001, no
+collapses, and every threshold estimator agreeing. So the honest operating recommendation is
+**100 labels, not 50**: the earlier "~50 labels is enough" reading came from the same five
+lucky seeds.
 
 Methodology note (this matters): the few-shot labels and the test set are a
 **disjoint split of the 2018 day** — the model is graded only on flows it
@@ -638,11 +670,15 @@ the 1.000 was re-audited beyond the index-disjoint split:
 Verdict: the mechanism is real, but the headline number was not stable and the
 result is narrower than it looked.
 
-- **Seed variance — the important one.** Across seeds 13-17: recall
-  **0.948 ± 0.103** (min 0.742, max 0.99997), AUC **0.997 ± 0.005**. Ranking is
-  stable across seeds; the *calibrated operating threshold* is not — one seed
-  holds AUC 0.988 while losing a quarter of its recall. The published 0.99997
-  was the best of five. Report the range.
+- **Seed variance — the important one, and worse than five seeds showed.** Across
+  seeds 13-17: recall **0.948 ± 0.103** (min 0.742), AUC 0.997 ± 0.005. Across
+  **12** seeds the same experiment gives **0.811 ± 0.386** with two seeds at
+  **0.000** and AUC 0.992 ± 0.016 (min 0.946) — so the ranking is *not* stable
+  either, contrary to what the five-seed reading suggested. One collapse is a
+  worse model (AUC 0.946, unrecoverable at any threshold); the other is purely
+  the threshold (AUC 0.988, plain quantile 0.000 vs bagged 0.989). The published
+  0.99997 was the best of five. **At 100 labels this disappears** (0.999 ± 0.003).
+  Report the range, and report it over enough seeds to see the tail.
 - **Temporal split — survives, but does not mean what it appears to.** Drawing
   the few-shot labels from the earliest 40% of the day and testing on the latest
   60% gives recall 1.000 — but that day's attacks are two sequential
@@ -678,7 +714,9 @@ some attacks but cannot reliably clear a usable operating point. Quantile
 space is the one narrow exception: it recovers a seed-sensitive mean recall of
 0.502 on brute-force, then falls back to 0.033 on DoS and 0.001 on Bot. Only
 **few-shot** works consistently across all three families. On brute-force, 50 labelled
-target flows recover **0.948 ± 0.103** recall across 5 seeds. The figure this
+target flows recover **0.811 ± 0.386** recall across 12 seeds (the 5-seed reading was
+0.948 ± 0.103); **100 labels** give **0.999 ± 0.003** and are the operating
+recommendation. The figure this
 section used to headline (0.99997 — 228,562 of 228,569 attacks alerted, 7
 missed; AUC 0.9999436, seed 13) is the **best of those five**, not a typical
 run; one seed lands at 0.742. Earlier drafts printed it at 3 dp as "1.000",
@@ -727,11 +765,12 @@ Two results, both kept honest:
 tested label-free transform generalizes: quantile space narrows the gap only
 for brute-force and is highly seed-sensitive, while CORAL, feature selection,
 quantile transport, and the target-trained autoencoder do not recover a usable
-operating point across families. About 50 labelled target flows per family do.
+operating point across families. About 100 labelled target flows per family do.
 The practical recipe falls out of the ensemble: the unsupervised detectors
 (host-profile fan-out, sequence model) surface candidate attacks on the new
-network, an analyst confirms ~50, and the supervised model adapts to near-
-perfect recall. A handful of labels goes remarkably far. Together they are the project's thesis: *report the number that
+network, an analyst confirms ~100, and the supervised model adapts to near-
+perfect recall. A hundred labels goes remarkably far; fifty is where the result
+stops being reliable, which twelve seeds show and five did not. Together they are the project's thesis: *report the number that
 survives a network change, and build the mechanism that makes it survivable.*
 
 ### Label efficiency and selection — what is deployable? (`scripts/eval_label_efficiency.py`)

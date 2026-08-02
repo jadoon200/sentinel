@@ -583,14 +583,16 @@ of these statistics.
 | DoS | target-trained autoencoder | 0.061 | 0.010 | 0.910 |
 | DoS | quantile map (source → target transport) | 0.000 ± 0.000 | 0.005 ± 0.004 | 0.454 ± 0.050 |
 | DoS | benign quantile space | 0.033 ± 0.022 | 0.005 ± 0.001 | 0.523 ± 0.055 |
-| DoS | **few-shot: +50 labelled 2018 flows** | **0.839** | **0.001** | **0.995** |
+| DoS | few-shot: +50 labelled 2018 flows | 0.839 *(single seed; 12 seeds give 0.718 ± 0.371)* | 0.001 | 0.995 |
+| DoS | **few-shot: +200, bagged threshold** | **0.963 ± 0.046** (12 seeds) | 0.006 | **0.996 ± 0.002** |
 | Bot | baseline (train 2017) | 0.000 | 0.004 | 0.684 |
 | Bot | CORAL covariance alignment | 0.000 | 0.000 | 0.712 |
 | Bot | transfer-stable features | 0.000 | 0.009 | 0.284 |
 | Bot | target-trained autoencoder | 0.001 | 0.010 | 0.244 |
 | Bot | quantile map (source → target transport) | 0.000 ± 0.000 | 0.008 ± 0.002 | 0.242 ± 0.050 |
 | Bot | benign quantile space | 0.001 ± 0.001 | 0.007 ± 0.001 | 0.635 ± 0.051 |
-| Bot | **few-shot: +50 labelled 2018 flows** | **0.993** | **0.010** | **0.998** |
+| Bot | few-shot: +50 labelled 2018 flows | 0.993 *(single seed; 12 seeds give 0.710 ± 0.413)* | 0.010 | 0.998 |
+| Bot | **few-shot: +200 labelled 2018 flows** | **0.966 ± 0.053** (12 seeds) | 0.009 | **0.997 ± 0.003** |
 
 The fifth approach is **benign quantile alignment**: represent each feature by
 its percentile against that network's own benign traffic. Its symmetric
@@ -626,11 +628,42 @@ empirical quantile, which moves the sweep from 0.811 ± 0.386 to **0.894 ± 0.29
 recovers one of the two collapses. It changes no model and converges to the same quantile
 given ample calibration data.
 
-The first is not a calibration bug, and the answer is the label budget. **At 100 labels the
-instability disappears** — 0.999 ± 0.003 recall over 12 seeds with AUC 0.9999 ± 0.0001, no
-collapses, and every threshold estimator agreeing. So the honest operating recommendation is
-**100 labels, not 50**: the earlier "~50 labels is enough" reading came from the same five
-lucky seeds.
+The first is not a calibration bug, and the answer is the label budget — but **how many labels
+is family-specific, and an earlier revision of this very correction got that wrong.** It
+claimed "at 100 labels the instability disappears" on the strength of brute-force alone. That
+generalisation does not hold: measuring the other two families the same way shows they are
+still unstable at 100, which is the same one-sample-too-few error in a new place.
+
+The DoS and Bot few-shot rows above were **single-seed** — `eval_domain_adapt.py` prints
+"Existing rows: single seed" — and both published values sit high in their own distribution.
+Twelve seeds per family per budget (`scripts/diagnose_threshold_variance.py`, which reserves
+half the benign pool for calibration, so seed 13 reads 0.791 against the 0.839 published under
+the slightly different domain-adapt split):
+
+| Family | N | recall (plain) | worst seed | recall (bagged) | AUC |
+|---|---|---|---|---|---|
+| brute-force | 50 | 0.811 ± 0.386 | 0.000 | 0.894 ± 0.291 | 0.992 ± 0.016 |
+| brute-force | 100 | **0.999 ± 0.003** | 0.989 | 0.999 ± 0.003 | 0.9999 ± 0.0001 |
+| DoS | 50 | 0.718 ± 0.371 | 0.000 | 0.730 ± 0.348 | 0.966 ± 0.077 |
+| DoS | 100 | 0.780 ± 0.372 | 0.000 | 0.796 ± 0.374 | 0.961 ± 0.081 |
+| DoS | 200 | 0.928 ± 0.123 | 0.576 | **0.963 ± 0.046** | 0.996 ± 0.002 |
+| DoS | 500 | 0.981 ± 0.031 | 0.894 | 0.981 ± 0.031 | 0.998 ± 0.001 |
+| Bot | 50 | 0.710 ± 0.413 | 0.001 | 0.792 ± 0.283 | 0.962 ± 0.063 |
+| Bot | 100 | 0.877 ± 0.280 | 0.000 | 0.868 ± 0.282 | 0.977 ± 0.065 |
+| Bot | 200 | **0.966 ± 0.053** | 0.800 | 0.966 ± 0.053 | 0.997 ± 0.003 |
+| Bot | 500 | 0.990 ± 0.010 | 0.970 | 0.990 ± 0.010 | 0.999 ± 0.001 |
+
+The pattern is consistent once all three are measured. Below ~200 labels the *model* is
+unstable — AUC itself swings (DoS reaches 0.725 on one seed, a genuine collapse no threshold
+can rescue) — so no calibration change helps. At 200 the model steadies (AUC 0.996–0.997,
+std ≈ 0.002) and what remains is threshold noise, which is exactly where the bagged estimator
+pays: DoS goes 0.928 ± 0.123 → **0.963 ± 0.046**, worst seed 0.576 → 0.852.
+
+**Operating recommendation: ~200 labelled target flows per family, with the bagged
+threshold** — not the 50 this document originally implied, and not the 100 an earlier draft of
+this correction claimed. Brute-force is cheaper (100 suffices) because that family is close to
+one-feature separable in-domain, which the audit below already flags as a property of the
+dataset rather than of the method. Budget by family, and report the spread.
 
 Methodology note (this matters): the few-shot labels and the test set are a
 **disjoint split of the 2018 day** — the model is graded only on flows it
@@ -677,7 +710,8 @@ result is narrower than it looked.
   either, contrary to what the five-seed reading suggested. One collapse is a
   worse model (AUC 0.946, unrecoverable at any threshold); the other is purely
   the threshold (AUC 0.988, plain quantile 0.000 vs bagged 0.989). The published
-  0.99997 was the best of five. **At 100 labels this disappears** (0.999 ± 0.003).
+  0.99997 was the best of five. **At 100 labels this disappears for brute-force**
+  (0.999 ± 0.003); DoS and Bot need ~200 — see the family table above.
   Report the range, and report it over enough seeds to see the tail.
 - **Temporal split — survives, but does not mean what it appears to.** Drawing
   the few-shot labels from the earliest 40% of the day and testing on the latest
@@ -715,8 +749,8 @@ space is the one narrow exception: it recovers a seed-sensitive mean recall of
 0.502 on brute-force, then falls back to 0.033 on DoS and 0.001 on Bot. Only
 **few-shot** works consistently across all three families. On brute-force, 50 labelled
 target flows recover **0.811 ± 0.386** recall across 12 seeds (the 5-seed reading was
-0.948 ± 0.103); **100 labels** give **0.999 ± 0.003** and are the operating
-recommendation. The figure this
+0.948 ± 0.103); **100 labels** give **0.999 ± 0.003** for this family. DoS and Bot are
+still unstable at 100 and need **~200** — the operating recommendation is per-family. The figure this
 section used to headline (0.99997 — 228,562 of 228,569 attacks alerted, 7
 missed; AUC 0.9999436, seed 13) is the **best of those five**, not a typical
 run; one seed lands at 0.742. Earlier drafts printed it at 3 dp as "1.000",
@@ -765,10 +799,11 @@ Two results, both kept honest:
 tested label-free transform generalizes: quantile space narrows the gap only
 for brute-force and is highly seed-sensitive, while CORAL, feature selection,
 quantile transport, and the target-trained autoencoder do not recover a usable
-operating point across families. About 100 labelled target flows per family do.
+operating point across families. About 200 labelled target flows per family do
+(100 suffices for brute-force alone).
 The practical recipe falls out of the ensemble: the unsupervised detectors
 (host-profile fan-out, sequence model) surface candidate attacks on the new
-network, an analyst confirms ~100, and the supervised model adapts to near-
+network, an analyst confirms ~200, and the supervised model adapts to near-
 perfect recall. A hundred labels goes remarkably far; fifty is where the result
 stops being reliable, which twelve seeds show and five did not. Together they are the project's thesis: *report the number that
 survives a network change, and build the mechanism that makes it survivable.*

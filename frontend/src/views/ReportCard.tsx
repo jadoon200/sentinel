@@ -116,8 +116,13 @@ const fixes: [string, string, string, "bad" | "mid" | "good"][] = [
   ["transfer-stable features", "0.000", "0.01", "bad"],
   ["target-trained autoencoder", "0.000", "0.81", "mid"],
   ["benign quantile space", "0.502", "0.989", "mid"],
-  ["few-shot: +50 labelled flows", "0.811 ± 0.386", "0.992 ± 0.016", "mid"],
-  ["few-shot: +100 labelled flows", "0.999 ± 0.003", "0.9999 ± 0.0001", "good"],
+  // Brute-force only — the family this table measures. Naming it prevents the row below
+  // being read as a cross-family result, which is exactly how an earlier revision of this
+  // panel came to claim "100 labels is enough" for all three.
+  ["few-shot: +50 (brute-force)", "0.811 ± 0.386", "0.992 ± 0.016", "mid"],
+  ["few-shot: +100 (brute-force)", "0.999 ± 0.003", "0.9999 ± 0.0001", "good"],
+  ["few-shot: +200 (DoS)", "0.963 ± 0.046", "0.996 ± 0.002", "good"],
+  ["few-shot: +200 (Bot)", "0.966 ± 0.053", "0.997 ± 0.003", "good"],
 ];
 
 // SQLi payload detector — F1, within-corpus vs cross-corpus (the honest test).
@@ -165,40 +170,53 @@ export function ReportCard() {
           None of the label-free tricks generalizes. Benign quantile space narrows brute-force to
           0.502 mean recall, but it is seed-sensitive (±0.355) and falls to 0.033 on DoS / 0.001 on
           Bot; alignment, feature pruning, and the target-trained autoencoder also fail across
-          families. What works consistently: <b style={{ color: "var(--good)" }}>100 labelled flows</b>{" "}
-          from the target network, verified on held-out data across three different attack families.
-          Fifty gets you there on a good seed and nowhere on a bad one — see the correction below.
+          families. What works consistently: <b style={{ color: "var(--good)" }}>~200 labelled flows</b>{" "}
+          from the target network (100 is enough for brute-force alone), verified on held-out data
+          across three attack families at twelve seeds each. Fifty gets you there on a good seed and
+          nowhere on a bad one — see the corrections below.
         </p>
         <div className="xfam">
+          {/* Multi-seed (12) at each family's stable budget — the earlier row showed the
+              single-seed value at 50 labels, which is where the overstatement started. */}
           {[
-            ["DoS", "0.05", "0.96"],
-            ["Bot", "0.00", "0.99"],
-            ["Brute-force", "0.00", "0.95 avg"],
-          ].map(([fam, before, after]) => (
+            ["DoS", "0.05", "0.963 ± 0.046", "200 labels, bagged"],
+            ["Bot", "0.00", "0.966 ± 0.053", "200 labels"],
+            ["Brute-force", "0.00", "0.999 ± 0.003", "100 labels"],
+          ].map(([fam, before, after, budget]) => (
             <div key={fam} className="xfam-row">
               <span className="xfam-name">{fam}</span>
               <span className="fix-bad">recall {before}</span>
               <i className="ti ti-arrow-right" aria-hidden="true" />
               <span className="fix-good">recall {after}</span>
-              <span className="hint">with 50 labels</span>
+              <span className="hint">{budget}</span>
             </div>
           ))}
         </div>
         <p style={{ marginBottom: 8 }}>
           Even Bot — where the blind 2017 model ranks <i>worse than a coin flip</i> (AUC 0.40) — is
           recovered to AUC 0.997. Cross-network transfer is a <i>few-shot</i> problem: the
-          unsupervised detectors surface candidates, an analyst confirms ~100, the model adapts.
+          unsupervised detectors surface candidates, an analyst confirms ~200, the model adapts.
         </p>
         <p className="muted" style={{ marginBottom: 8 }}>
-          <b>Corrected after re-running with more seeds.</b> This panel used to report brute-force
-          few-shot recall as 0.948 ± 0.103 over <i>five</i> seeds. Twelve seeds reproduce those five
-          and then find two that collapse to <b>0.000</b> — the honest figure at 50 labels is{" "}
-          <b>0.811 ± 0.386</b>. Two causes, separated by scoring one model at three thresholds: on
-          one collapse the model itself is worse (AUC 0.946, no threshold saves it), on the other
-          the model is fine (AUC 0.988) and a single tail quantile threw the detection away — a
-          bootstrap-averaged threshold on the same scores recovers 0.989, and is now what
-          calibration uses. At <b>100 labels the instability disappears</b> (0.999 ± 0.003, AUC
-          0.9999 ± 0.0001), which is why the recommendation is 100 and not 50.
+          <b>Corrected twice after re-running with more seeds.</b> This panel used to report
+          brute-force few-shot recall as 0.948 ± 0.103 over <i>five</i> seeds. Twelve seeds
+          reproduce those five and then find two that collapse to <b>0.000</b> — the honest figure
+          at 50 labels is <b>0.811 ± 0.386</b>. Two causes, separated by scoring one model at three
+          thresholds: on one collapse the model itself is worse (AUC 0.946, no threshold saves it),
+          on the other the model is fine (AUC 0.988) and a single tail quantile threw the detection
+          away — a bootstrap-averaged threshold on the same scores recovers 0.989, and is now what
+          calibration uses.
+        </p>
+        <p className="muted" style={{ marginBottom: 8 }}>
+          The second correction is to the first: an earlier version of this note said "at 100 labels
+          the instability disappears", which was brute-force generalised to everything — the same
+          too-few-samples mistake in a new place. Measuring all three families at twelve seeds,
+          <b> DoS and Bot are still unstable at 100</b> (0.780 ± 0.372 and 0.877 ± 0.280, both with
+          a seed at 0.000). They steady at <b>~200</b> (DoS 0.963 ± 0.046 bagged, Bot 0.966 ± 0.053),
+          where AUC also tightens to ~0.997 ± 0.003. Below that the <i>model</i> is unstable and no
+          calibration helps; above it the residue is threshold noise, which is what bagging removes.
+          The published DoS 0.839 / Bot 0.993 were <b>single seeds</b>. Budget by family: 100 for
+          brute-force, ~200 for the rest.
         </p>
         <p className="muted" style={{ marginBottom: 8 }}>
           Why brute-force looks near-perfect at that budget — audited twice. The best seed reaches

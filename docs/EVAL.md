@@ -603,6 +603,61 @@ Source-to-target quantile transport is weaker still. This is a useful partial �
 per-feature rank normalization can narrow one shifted boundary — not the first
 general working label-free transfer fix.
 
+### A sixth fix, tried and failed: self-training (`scripts/eval_self_training.py`)
+
+The five above all realign *features*. The obvious missing family is pseudo-labelling, and
+the baseline's own failure mode argues for it: the source model *ranks* brute-force attacks
+well (AUC 0.94) while placing its boundary uselessly. Self-training should convert good
+ranking into a good boundary with no analyst — score the unlabelled target pool with the
+source model, take the most and least suspicious flows as pseudo-attack and pseudo-benign,
+refit. No target ground truth is read (labels are used only to score the experiment).
+
+It does not work, and it is worth recording *why*. Brute-force, 200 pseudo-labels per class,
+12 seeds:
+
+| | recall @1% FPR | AUC |
+|---|---|---|
+| source baseline | 0.393 ± 0.388 | **0.942 ± 0.082** |
+| + self-training | 0.430 ± 0.356 | **0.796 ± 0.183** |
+
+The recall difference (+0.037) is inside the noise, and it is bought by **degrading the
+ranking on 10 of 12 seeds**. The decisive seed is one where the baseline transferred
+perfectly — recall 1.000, AUC 0.9997 — and self-training took it to recall 0.044, AUC 0.475,
+*worse than chance*. Pseudo-label precision on that seed was 0.985, so this is not label
+noise: retraining on the model's own confident predictions collapses the decision surface,
+because the pseudo-benign set is drawn from the easy tail and teaches the boundary to fit the
+model's prior rather than the target distribution. Six families of label-free fix have now
+been measured; none generalises.
+
+### What the baseline collapse actually is (12 seeds, no adaptation)
+
+The "collapse to 0.000" is one number in the table above, from one seed. Measured across 12,
+it is two different phenomena wearing the same figure:
+
+| Family | baseline recall | baseline AUC | reading |
+|---|---|---|---|
+| brute-force | 0.393 ± 0.388 (0.000–1.000) | 0.942 ± 0.082 | ranking transfers; the *boundary* is a coin flip |
+| DoS | 0.010 ± 0.008 | 0.525 ± 0.200 | genuine collapse — ranking is chance |
+| Bot | 0.0003 ± 0.0003 | 0.503 ± 0.195 | genuine collapse — ranking is chance |
+
+For **DoS and Bot the published claim is exactly right**: AUC ≈ 0.50 means the 2017 model
+cannot order 2018 attacks above benign at all, on every seed. No threshold and no calibration
+can rescue that, which is why only labelled examples help.
+
+For **brute-force it is overstated**. Only 5 of 12 seeds return 0.000; the rest return 0.356,
+0.750 or 1.000 with no adaptation whatsoever. The ranking is genuinely good (AUC 0.94) and
+what fails is boundary placement. All three threshold estimators agree exactly here, so this
+is seed variance in the *model*, not the calibration.
+
+The recall values give away the mechanism: they are **quantised** — 0.000, 0.356, 0.750,
+1.000 — because that day's two sub-campaigns (SSH and FTP) score in tight clusters, so a
+small shift flips an entire campaign across the boundary at once. This is the same tool
+fingerprint the leakage audit below identifies (`Fwd Seg Size Min` takes one constant value
+per attack tool), and it explains every instability recorded in this section: bimodal
+per-campaign scores make mean ± std a poor summary. Where a distribution is this lumpy the
+honest report is the spread itself — "5 of 12 seeds detect nothing, 7 detect most" — which is
+both more accurate and less flattering than a single 0.000.
+
 **Correction (2026-08-01): five seeds understated the spread, and 50 labels is the wrong
 recommendation.** This table previously reported brute-force few-shot recall as
 0.948 ± 0.103 with a worst seed of 0.742. Re-running the identical experiment with **12**

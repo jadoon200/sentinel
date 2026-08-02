@@ -111,7 +111,9 @@ const detectors = [
 ];
 
 const fixes: [string, string, string, "bad" | "mid" | "good"][] = [
-  ["baseline (train 2017)", "0.000", "0.93", "bad"],
+  // 0.000 is the seed-13 value; across 12 seeds this baseline is 0.393 ± 0.388 on
+  // brute-force (see the note below). DoS and Bot genuinely stay at ~0 on every seed.
+  ["baseline (train 2017)", "0.393 ± 0.388", "0.942 ± 0.082", "bad"],
   ["CORAL covariance alignment", "0.000", "0.56", "bad"],
   ["transfer-stable features", "0.000", "0.01", "bad"],
   ["target-trained autoencoder", "0.000", "0.81", "mid"],
@@ -217,6 +219,26 @@ export function ReportCard() {
           calibration helps; above it the residue is threshold noise, which is what bagging removes.
           The published DoS 0.839 / Bot 0.993 were <b>single seeds</b>. Budget by family: 100 for
           brute-force, ~200 for the rest.
+        </p>
+        <p className="muted" style={{ marginBottom: 8 }}>
+          <b>And the "collapse to 0.000" is two different things.</b> Measured over 12 seeds with no
+          adaptation at all: for <b>DoS and Bot the collapse is real and total</b> — AUC 0.525 and
+          0.503, i.e. the 2017 model cannot order 2018 attacks above benign <i>at all</i>, on every
+          seed, which is why only labels help. For <b>brute-force it is overstated</b>: only 5 of 12
+          seeds return 0.000, the rest return 0.356–1.000 unadapted, and AUC is a healthy 0.942 —
+          the ranking transfers and only the boundary is a coin flip. Those recall values are
+          quantised (0.000 / 0.356 / 0.750 / 1.000) because the day's two sub-campaigns score in
+          tight clusters, so one small shift flips a whole campaign — the same tool fingerprint the
+          audit below identifies, and the reason mean ± std flatters a bimodal quantity here.
+        </p>
+        <p className="muted" style={{ marginBottom: 8 }}>
+          <b>A sixth label-free fix was tried and failed: self-training.</b> Since the source model
+          ranks brute-force well (AUC 0.94) but places its boundary badly, pseudo-labelling its own
+          most/least suspicious target flows should fix the boundary with no analyst. It does not:
+          recall moves 0.393 → 0.430 (noise) while <b>AUC falls 0.942 → 0.796</b>, degrading on 10 of
+          12 seeds. On one seed a perfect transfer (recall 1.000, AUC 0.9997) became recall 0.044,
+          AUC 0.475 — worse than chance — with pseudo-label precision 0.985, so it is not label
+          noise but the model learning its own prior. Six families tried; none generalises.
         </p>
         <p className="muted" style={{ marginBottom: 8 }}>
           Why brute-force looks near-perfect at that budget — audited twice. The best seed reaches

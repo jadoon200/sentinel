@@ -76,6 +76,51 @@ def test_calibration_is_404_when_feature_flag_is_off(
     assert calibration_client.get("/calibration/curve").status_code == 404
 
 
+def test_calibration_says_so_when_the_database_predates_its_tables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Enabled + old schema is a reachable combination, and must not be a 500.
+
+    The deploy pins a published seed and gates the workflow behind a separate flag, so a
+    seed built before the calibration migration can meet an operator who turns the flag on.
+    That used to surface as a raw SQLAlchemy `no such table: calibration_batches` several
+    frames deep, on the first click of "Start 50-flow calibration".
+    """
+    from sentinel.api import app as api_app
+
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    # Every table EXCEPT the calibration ones — the pre-migration seed's schema.
+    Base.metadata.create_all(
+        engine,
+        tables=[
+            t for name, t in Base.metadata.tables.items() if not name.startswith("calibration_")
+        ],
+    )
+    factory = sessionmaker(bind=engine)
+
+    def override_session() -> Iterator[Session]:
+        with factory() as session:
+            yield session
+
+    app.dependency_overrides[get_session] = override_session
+    monkeypatch.setattr(api_app._settings, "api_enable_calibration", True)
+    monkeypatch.setattr(
+        api_app, "_calibration_rate_limiter", RateLimiter(max_requests=1_000, window_seconds=60)
+    )
+    try:
+        client = TestClient(app)
+        created = client.post("/calibration/batches", json={"n": 4})
+        assert created.status_code == 503, created.text
+        assert "alembic upgrade head" in created.json()["detail"]
+        # The dashboard probes the curve to decide whether to offer the lab at all, so it
+        # must fail too — otherwise the button lights up and 503s on click.
+        assert client.get("/calibration/curve").status_code == 503
+    finally:
+        app.dependency_overrides.clear()
+
+
 def test_full_label_relabel_simulate_and_retrain_workflow(
     calibration_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

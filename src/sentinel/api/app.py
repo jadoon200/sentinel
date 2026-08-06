@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, text
+from sqlalchemy import func, inspect, select, text
 from sqlalchemy.orm import Session
 
 from sentinel.api.limits import RateLimiter
@@ -201,9 +201,29 @@ def _get_calibration_pack() -> Any:
     return load_pack(_settings.calibration_pack_path)
 
 
-def _guard_calibration(request: Request) -> None:
+def _calibration_schema_ready(session: Session) -> bool:
+    """Whether this database carries the calibration tables.
+
+    The deploy path is a *pinned* seed release plus an opt-in flag, so the two can legitimately
+    disagree: a seed published before the calibration migration has no `calibration_batches`,
+    and enabling the workflow over it used to surface as a raw 500 on the first click of
+    "Start 50-flow calibration" — a SQLAlchemy OperationalError, several frames deep, for a
+    condition that is entirely predictable.
+    """
+    return inspect(session.get_bind()).has_table(CalibrationBatch.__tablename__)
+
+
+def _guard_calibration(request: Request, session: SessionDep) -> None:
     if not _settings.api_enable_calibration:
         raise HTTPException(status_code=404, detail="calibration workflow is disabled")
+    if not _calibration_schema_ready(session):
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "calibration is enabled but this database predates the calibration tables — "
+                "run `alembic upgrade head`, or rebuild the seed with scripts/generate_seed.py"
+            ),
+        )
     if not _calibration_rate_limiter.allow(_client_key(request)):
         raise HTTPException(status_code=429, detail="calibration rate limit exceeded")
 
@@ -1019,7 +1039,7 @@ def create_calibration_batch(
     session: SessionDep,
 ) -> CalibrationBatchResponse:
     """Sample a blind, reproducible flow-labelling batch from the frozen pack."""
-    _guard_calibration(request)
+    _guard_calibration(request, session)
     try:
         from sentinel.ids.calibrate import sample_batch
 
@@ -1062,7 +1082,7 @@ def create_calibration_batch(
 def get_calibration_batch(
     batch_id: int, request: Request, session: SessionDep
 ) -> CalibrationBatchResponse:
-    _guard_calibration(request)
+    _guard_calibration(request, session)
     batch = session.get(CalibrationBatch, batch_id)
     if batch is None:
         raise HTTPException(status_code=404, detail="calibration batch not found")
@@ -1081,7 +1101,7 @@ def label_calibration_flow(
     session: SessionDep,
 ) -> CalibrationFlowResponse:
     """Commit or replace one operator label, then reveal that row's truth."""
-    _guard_calibration(request)
+    _guard_calibration(request, session)
     return _label_flow(flow_id, req.label, session)
 
 
@@ -1094,7 +1114,7 @@ def simulate_calibration_label(
     flow_id: int, request: Request, session: SessionDep
 ) -> CalibrationFlowResponse:
     """Demo-only shortcut: apply the pack's hidden truth as the operator label."""
-    _guard_calibration(request)
+    _guard_calibration(request, session)
     flow = session.get(CalibrationFlow, flow_id)
     if flow is None:
         raise HTTPException(status_code=404, detail="calibration flow not found")
@@ -1110,7 +1130,7 @@ def retrain_calibration_batch(
     batch_id: int, request: Request, session: SessionDep
 ) -> CalibrationRunResponse:
     """Fit source plus operator labels and grade once on the held-out target test."""
-    _guard_calibration(request)
+    _guard_calibration(request, session)
     batch = session.get(CalibrationBatch, batch_id)
     if batch is None:
         raise HTTPException(status_code=404, detail="calibration batch not found")
@@ -1158,9 +1178,14 @@ def retrain_calibration_batch(
 
 
 @app.get("/calibration/curve", response_model=CalibrationCurveResponse)
-def calibration_curve(request: Request) -> CalibrationCurveResponse:
-    """Return the recorded multi-seed WS3 reference curve for context."""
-    _guard_calibration(request)
+def calibration_curve(request: Request, session: SessionDep) -> CalibrationCurveResponse:
+    """Return the recorded multi-seed WS3 reference curve for context.
+
+    Takes a session only so it fails the same schema check as the rest of the workflow: the
+    dashboard probes this route on mount to decide whether to offer the lab, so answering it
+    on a database that cannot run a batch would light up a button that 503s on click.
+    """
+    _guard_calibration(request, session)
     try:
         from sentinel.ids.calibrate import LABEL_EFFICIENCY_CURVE
     except ImportError as exc:

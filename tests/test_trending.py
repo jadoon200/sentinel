@@ -42,6 +42,46 @@ def test_trending_surfaces_the_surging_technique() -> None:
     assert trending[0].recent_count == 3 and trending[0].prior_count == 1
 
 
+def test_thin_novelties_cannot_crowd_out_a_technique_with_history() -> None:
+    """One-off tags are not a trend, and a real surge must be able to reach the board.
+
+    Add-one smoothing made `prior=0` near-unbeatable at these count sizes. On the shipped
+    corpus all fifteen rows had no prior mentions, and 68 techniques mentioned exactly once
+    outscored almost everything with real history — so the column headed "vs last" was
+    structurally always zero.
+    """
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    now = datetime(2026, 6, 12).astimezone()
+    with Session(engine) as session:
+        session.add(AttackTechnique(technique_id="T1190", name="Surging, with history"))
+        session.add(AttackTechnique(technique_id="T1566", name="Novel, well attested"))
+        rows = [
+            # T1190: 2 mentions last window -> 5 this one. A genuine acceleration.
+            *[(f"a{i}", "rss", now - timedelta(days=1), "T1190") for i in range(5)],
+            *[(f"b{i}", "rss", now - timedelta(days=10), "T1190") for i in range(2)],
+            # T1566: new, and mentioned enough times to mean something.
+            *[(f"c{i}", "rss", now - timedelta(days=2), "T1566") for i in range(4)],
+        ]
+        # Twenty single-mention first-appearances — the noise that used to fill the board.
+        rows += [(f"n{i}", "rss", now - timedelta(days=2), f"T90{i:02d}") for i in range(20)]
+        for rid, src, ts, tech in rows:
+            session.add(ThreatReport(report_id=rid, source=src, title=rid, ingested_at=ts))
+            session.add(
+                ReportTechnique(
+                    report_id=rid, technique_id=tech, score=0.5, corroborations=1, method="t"
+                )
+            )
+        session.commit()
+        trending = trending_techniques(session, now=now, window_days=7)
+
+    ranked = [t.technique_id for t in trending]
+    assert ranked == ["T1566", "T1190"], f"single mentions must not rank at all, got {ranked}"
+    surge = next(t for t in trending if t.technique_id == "T1190")
+    assert surge.recent_count == 5 and surge.prior_count == 2
+    assert surge.lift > 1.0, "an acceleration must still read as a lift"
+
+
 def test_feed_drift_flags_source_shift() -> None:
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)

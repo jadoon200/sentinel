@@ -65,7 +65,16 @@ export function Landscape() {
             <span className="hint">
               {t.recent_count} vs {t.prior_count}
             </span>
-            <span className="trend-lift">×{t.lift.toFixed(1)}</span>
+            {/* A technique with no prior mentions has no rate to have risen from, so a
+                multiplier there is the smoothing constant, not a measurement. Say which
+                it is. */}
+            {t.prior_count === 0 ? (
+              <span className="trend-lift trend-new" title="no mentions in the prior window">
+                new
+              </span>
+            ) : (
+              <span className="trend-lift">×{t.lift.toFixed(1)}</span>
+            )}
           </div>
         ))}
       </section>

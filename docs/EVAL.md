@@ -480,9 +480,22 @@ bulk ingest of feeds whose items span weeks still yields a real timeline rather
 than collapsing everything into "now".
 
 - **Trending techniques** (`/trending`): mention-rate lift, recent window vs
-  prior, +1-smoothed. On the live multi-source feed (17 keyless CTI publishers)
-  the surging stories surface honestly — e.g. T1588.007 (AI) at lift x7 and
-  T1584.005 (Botnet) at x4 in a recent run.
+  prior. **Corrected — the +1 smoothing this used to apply was the artefact, not
+  the signal.** Weekly mention counts here top out around 8, so `(recent+1)/(prior+1)`
+  scored a never-before-seen technique at `recent+1` while dividing anything with
+  history down toward 1. Measured on the shipped corpus: **all 15** returned rows had
+  `prior_count = 0`, 68 techniques mentioned exactly *once* outscored almost every
+  technique with real history, and a 2-mention novelty (lift 3.0) beat one that went
+  2 → 5 (lift 2.0). No technique with a prior rate could reach the board at all, which
+  made the column headed "vs last" structurally always zero — and the previously quoted
+  examples here (T1588.007 "at lift x7", T1584.005 "at x4") were themselves that
+  artefact rather than measured rises. This is the same zero-bin blow-up the drift
+  metric below already guards against with Jeffreys smoothing; trending did not.
+  Now smoothed by k=3 with a floor of 3 recent mentions, the same corpus returns 4 of
+  15 rows with real history (1 → 4, 2 → 5, 1 → 3, 6 → 8) and no single-mention noise.
+  First appearances still lead, because the feed genuinely contains 91 of them against
+  30 techniques with history — so they are now labelled "new" rather than given a
+  multiplier they did not earn.
 - **Feed drift** (`/feed-drift`): Population Stability Index over the report
   *source* mix — the CTI analogue of the IDS benign-drift the conformal
   controller handles. The standard PSI bands (<0.1 stable, <0.25 moderate,

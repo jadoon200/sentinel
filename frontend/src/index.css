@@ -132,6 +132,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 .trend-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); }
 .trend-name { flex: 1; font-size: 13px; }
 .trend-lift { color: var(--warn); font-size: 12px; min-width: 44px; text-align: right; }
+/* A first appearance is not a measured rise — read it as a note, not a magnitude. */
+.trend-new { color: var(--hint); font-style: italic; }
 
 .camp-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .camp-row:last-child { border-bottom: none; }

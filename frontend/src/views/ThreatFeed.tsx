@@ -21,9 +21,17 @@ function riskClass(r: number) {
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
+/** What the DETECTORS said, which is the only thing a deployed sensor would know.
+ *
+ * This sentence used to be built from `true_labels` — the capture's answer key — so a row
+ * reading "bot - attempted — flagged by 4 of 5 detectors" was quoting the label file, not
+ * the models (which had predicted DoS Hulk and beacon-c2). Where the label was BENIGN the
+ * sentence quietly degraded to "anomalous activity", hiding the disagreement entirely. The
+ * label is still shown, but separately and marked as ground truth — see `TruthChip`. */
 function story(t: HostThreat): string {
-  const labels = t.true_labels.filter((l) => l.toUpperCase() !== "BENIGN");
-  const what = labels.length ? labels.join(", ").toLowerCase() : "anomalous activity";
+  const what = t.predicted_labels.length
+    ? t.predicted_labels.join(", ")
+    : "anomalous activity";
   const flows = flowDetectors(t);
   const hasSqli = t.detectors.includes("sqli");
   let base: string;
@@ -39,6 +47,30 @@ function story(t: HostThreat): string {
     return `${base}; ${pct(t.fused[0].fusion.strength)} match to active campaign ${t.fused[0].campaign_id}`;
   }
   return base;
+}
+
+/** The capture's own label, shown as what it is: an answer key a real sensor never gets.
+ *
+ * CIC-IDS2017 is labelled, and this feed is a replay of it — so the honest thing is to put
+ * the label beside the prediction and let a viewer see the agreement or the miss. Hiding it
+ * turns a labelled benchmark into an unfalsifiable demo, and this feed's highest-risk hosts
+ * are labelled BENIGN while the eight it ranks last are confirmed SQL injection. */
+function TruthChip({ t }: { t: HostThreat }) {
+  const truth = t.true_labels.filter((l) => l.toUpperCase() !== "BENIGN");
+  const contradicted = truth.length === 0 && t.predicted_labels.length > 0;
+  return (
+    <span
+      className={`badge truth ${truth.length ? "truth-attack" : "truth-benign"}`}
+      title={
+        "Ground truth from the CIC-IDS2017 label file — available because this is a " +
+        "labelled research replay, never in live operation. Shown so the ranking can be " +
+        "checked against it."
+      }
+    >
+      dataset label: {truth.length ? truth.join(", ") : "BENIGN"}
+      {contradicted && " — detector disagrees"}
+    </span>
+  );
 }
 
 function freshness(ageDays: number | null): string {
@@ -164,6 +196,7 @@ function ThreatRow({ t }: { t: HostThreat }) {
           </div>
           <div className="threat-story">{story(t)}</div>
           <div>
+            <TruthChip t={t} />
             {t.detectors.map((d) => (
               <span key={d} className="badge det">
                 {DETECTOR_LABEL[d] ?? d}

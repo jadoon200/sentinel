@@ -307,6 +307,39 @@ than any single detector's (union of five ~1% operating points) — the standard
 ensemble trade. ¹SQLi-via-supervised rests on 12 within-dataset flows; the payload
 detector is the robust, SQLi-specific answer (above).
 
+## What the host risk ranking does to that ensemble — a recorded negative
+
+The dashboard ranks hosts by `n_detectors x 11 + severity x 24 (+ fusion bonus)`, so
+detector agreement is worth up to 55 of 99 points. Measured over the 20 hosts of the demo
+replay, that has a consequence worth stating plainly:
+
+| | |
+|---|---:|
+| Hosts with an attack label | 12 of 20 |
+| Attack-labelled hosts in the top 5 by risk | **2 of 5** |
+| Rank of the highest attack-labelled host | 3rd |
+| Hosts where the payload detector predicts SQLi | 8 |
+| …of which the label really is `Web Attack - Sql Injection` | **8 of 8** |
+| …their risk score | **24 — the joint lowest band** |
+
+The eight hosts the platform gets exactly right are ranked last, and four of the top five
+are labelled BENIGN. Neither is a scoring bug: SQLi is a single application-layer modality
+by design (the flow detectors score it 0.0, see above), so it structurally cannot earn more
+than one detector's 11 points, while the four flow detectors that all fire on the DoS hosts
+share a feature space and are **not independent witnesses** — the same non-independence the
+`Fwd Seg Size Min` tool fingerprint shows elsewhere in this document. Counting them as
+corroboration rewards correlated agreement over correctness.
+
+The ranking is deliberately **not** retuned against these labels. Fitting an operating point
+to the answer key is the failure this project documents everywhere else, and CIC-IDS2017's
+labels are per-flow while this unit is per-host, so a host carrying one attack flow among
+thousands of benign ones is legitimately mostly benign. What was fixed is the reporting: the
+feed used to write its headline sentence *from the label file* — "bot - attempted — flagged
+by 4 of 5 detectors" was quoting ground truth, not the models, and a BENIGN label silently
+became the vaguer "anomalous activity". The headline now states what the detectors
+predicted, and the label sits beside it marked as the answer key, so the disagreement above
+is visible in the product rather than only here.
+
 # Technique mapper evaluation
 
 Zero-shot mapping of CTI sentences to ATT&CK techniques, evaluated against

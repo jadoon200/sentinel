@@ -4,11 +4,14 @@
 
 **Cyber threat intelligence fusion platform** — correlates open-source threat intelligence (OSINT) with ML-based network intrusion detection, the way real SOCs and intelligence fusion centres do.
 
-> **The cyber lane of the portfolio.** Sibling to [HORUS](../horus) (air / GNSS interference),
-> [PHAROS](../pharos) (maritime GEOINT) and [ARGUS](../argus) (all-source / information
-> defence). HORUS and PHAROS read the physical picture, sky and sea; SENTINEL reads the
-> network one. ARGUS is the fusion point and consumes this system read-only — its **Cyber**
-> lane is served live from this API's campaigns and ATT&CK graph.
+> **The cyber lane of the portfolio.** Sibling to
+> [HORUS](https://github.com/jadoon200/horus) (air / GNSS interference),
+> [PHAROS](https://github.com/jadoon200/pharos) (maritime GEOINT),
+> [ARGUS](https://github.com/jadoon200/argus) (all-source / information defence) and
+> [DELPHI](https://github.com/jadoon200/delphi) (infrastructure capacity). HORUS and PHAROS
+> read the physical picture, sky and sea; SENTINEL reads the network one. ARGUS is the fusion
+> point and consumes this system read-only — its **Cyber** lane is served live from this
+> API's campaigns and ATT&CK graph.
 
 > OSINT ingestion, NLP technique mapping over the full ATT&CK catalog, campaign correlation, a five-detector IDS ensemble with an honest cross-dataset/temporal evaluation, a measured cross-network transfer fix (few-shot domain adaptation), conformal alert-budget control, host-fusion threat rollups, temporal analytics, a read-only-by-default knowledge-graph API, and a four-tab React/TypeScript dashboard with an optional calibration lab are all in place. See [docs/ROADMAP.md](docs/ROADMAP.md).
 

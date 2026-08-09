@@ -95,6 +95,10 @@ button:disabled { opacity: 0.4; cursor: default; }
 .badge.kev { background: rgba(248,113,113,0.14); color: var(--bad); border: 1px solid rgba(248,113,113,0.35); }
 .badge.fusedtag { color: var(--warn); border: 1px solid rgba(245,181,61,0.4); }
 .badge.live { color: var(--good); border: 1px solid rgba(63,211,154,0.4); }
+/* Ground truth from the labelled replay. Deliberately quiet and dashed so it reads as set
+   apart from the detector badges beside it — it is the answer key, not another detection. */
+.badge.truth { border: 1px dashed var(--border); color: var(--hint); }
+.badge.truth-attack { color: var(--bad); border-color: rgba(248,113,113,0.4); }
 
 .chain { display: flex; gap: 8px; align-items: stretch; padding: 0 16px 16px; }
 .stage { background: var(--panel-2); border-radius: 8px; padding: 11px; flex: 1; min-width: 0; }
@@ -128,6 +132,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 .trend-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); }
 .trend-name { flex: 1; font-size: 13px; }
 .trend-lift { color: var(--warn); font-size: 12px; min-width: 44px; text-align: right; }
+/* A first appearance is not a measured rise — read it as a note, not a magnitude. */
+.trend-new { color: var(--hint); font-style: italic; }
 
 .camp-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .camp-row:last-child { border-bottom: none; }

@@ -18,6 +18,15 @@ from sqlalchemy.orm import Session
 
 from sentinel.db.models import AttackTechnique, ReportTechnique, ThreatReport
 
+# Smoothing strength for the mention-rate ratio, chosen to sit in the same range as the
+# weekly counts themselves (single digits). See `trending_techniques` for what k=1 did.
+_PRIOR_STRENGTH = 3.0
+
+# Mentions in the recent window below which a technique is noise, not a trend. On the shipped
+# corpus 68 of 91 first-appearances were mentioned exactly once, and at k=1 each of those
+# outranked most techniques with real history — a board built from single mentions.
+_MIN_RECENT_MENTIONS = 3
+
 
 @dataclass(frozen=True)
 class TrendingTechnique:
@@ -25,7 +34,7 @@ class TrendingTechnique:
     name: str | None
     recent_count: int
     prior_count: int
-    lift: float  # recent rate / prior rate, smoothed
+    lift: float  # recent rate / prior rate, smoothed by _PRIOR_STRENGTH
 
 
 def _naive(ts: datetime) -> datetime:
@@ -53,9 +62,22 @@ def trending_techniques(
 ) -> list[TrendingTechnique]:
     """Techniques whose mention rate in the last `window_days` exceeds the prior window.
 
-    Lift = (recent + 1) / (prior + 1), so a technique appearing 5x this week and
-    0x before scores 6.0; one steady at 5/5 scores ~1.0. The +1 smoothing keeps
-    a single new mention from dominating.
+    Lift = (recent + k) / (prior + k), so a technique appearing 8x this week and 0x before
+    outranks one steady at 6/6, without a two-mention novelty outranking a real surge.
+
+    `k` is not 1. Add-one smoothing was the obvious choice and it silently broke the panel:
+    weekly mention counts here top out around 8, so at k=1 a technique with `prior=0` scores
+    `recent+1` while anything with history is divided down toward 1. Measured on the shipped
+    corpus, **all fifteen** rows had `prior=0` — a technique mentioned twice (lift 3.0) beat
+    one that went 2 -> 5 (lift 2.0), and 68 single-mention techniques outscored almost every
+    technique with real history. So the column headed "vs last" was structurally always zero,
+    and the ranking rewarded obscurity.
+
+    Two changes: a prior strength comparable to the counts themselves, and a floor on recent
+    mentions so one-off tags cannot be a trend at all. First appearances still dominate this
+    corpus afterwards, because it genuinely contains far more of them than of established
+    techniques — that is a fact about the feed, and `prior_count` now reports it honestly
+    instead of being hidden behind a lift multiplier the ranking guaranteed.
     """
     times = _report_times(session)
     now = _naive(now) if now else max(times.values(), default=datetime.now())
@@ -84,9 +106,11 @@ def trending_techniques(
             name=names.get(technique_id),
             recent_count=recent.get(technique_id, 0),
             prior_count=prior.get(technique_id, 0),
-            lift=(recent.get(technique_id, 0) + 1) / (prior.get(technique_id, 0) + 1),
+            lift=(recent.get(technique_id, 0) + _PRIOR_STRENGTH)
+            / (prior.get(technique_id, 0) + _PRIOR_STRENGTH),
         )
         for technique_id in set(recent) | set(prior)
+        if recent.get(technique_id, 0) >= _MIN_RECENT_MENTIONS
     ]
     trending.sort(key=lambda t: (t.lift, t.recent_count), reverse=True)
     return trending[:top_k]
@@ -191,10 +215,14 @@ def briefing_lines(
         lines.append("## Trending techniques (last window vs prior)")
         for t in trending[:5]:
             name = t.name or t.technique_id
-            lines.append(
-                f"- **{t.technique_id} {name}** — {t.recent_count} mentions "
-                f"(was {t.prior_count}, lift x{t.lift:.1f})"
+            # "was 0, lift x9.0" reads as a measured ninefold rise; it is a smoothing
+            # constant applied to a technique that has no prior rate to rise from.
+            change = (
+                "first appearance in this window"
+                if t.prior_count == 0
+                else f"was {t.prior_count}, lift x{t.lift:.1f}"
             )
+            lines.append(f"- **{t.technique_id} {name}** — {t.recent_count} mentions ({change})")
     if drift.verdict != "stable" and drift.top_shifts:
         lines.append("")
         lines.append("## Feed composition shift")
